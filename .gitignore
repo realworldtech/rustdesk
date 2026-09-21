@@ -61,4 +61,6 @@ flutter/web/
 # Local git worktrees
 .worktrees/
 flutter/*.sh
+
+# local signing credentials, never commit
 .rwts-sign.credentials
