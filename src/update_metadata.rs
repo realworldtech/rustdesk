@@ -27,14 +27,27 @@ const METADATA_SCHEMA_VERSION: u32 = 1;
 const SIGNATURE_SCHEMA_VERSION: u32 = 1;
 const SIGNATURE_ALGORITHM: &str = "ed25519";
 
-const TRUSTED_UPDATE_KEYS: &[TrustedUpdateKey] = &[TrustedUpdateKey {
-    key_id: "2026-ed25519-main",
-    algorithm: SIGNATURE_ALGORITHM,
-    public_key: [
-        52, 214, 32, 65, 191, 134, 137, 75, 157, 74, 67, 221, 150, 161, 118, 215, 218, 35, 236,
-        156, 127, 120, 133, 156, 197, 141, 37, 22, 47, 106, 181, 177,
-    ],
-}];
+// RWTS update signing key. The release workflow holds the seed and signs one
+// metadata file for each package. Until the public key is set here, no update
+// is accepted and the `check-key` step of the release workflow fails.
+const TRUSTED_UPDATE_KEYS: &[TrustedUpdateKey] = &[];
+
+const CUSTOMER_UPDATE_PACKAGE_ID: &str = "au.com.rwts.quicksupport";
+const TECHNICIAN_UPDATE_PACKAGE_ID: &str = "au.com.rwts.quicksupport.technician";
+
+/// Package id of this build. It is the same as the macOS bundle identifier,
+/// which the offline update on macOS uses for a custom client.
+pub(crate) fn update_package_id() -> &'static str {
+    package_id_for(hbb_common::config::is_outgoing_only())
+}
+
+fn package_id_for(technician: bool) -> &'static str {
+    if technician {
+        TECHNICIAN_UPDATE_PACKAGE_ID
+    } else {
+        CUSTOMER_UPDATE_PACKAGE_ID
+    }
+}
 
 #[derive(Deserialize)]
 struct UpdateMetadata {
@@ -162,7 +175,7 @@ pub(crate) fn verify_update_metadata(
         signature_bytes,
         VerificationOptions {
             requirements: metadata_requirements,
-            expected_package_id: PUBLIC_UPDATE_PACKAGE_ID,
+            expected_package_id: update_package_id(),
             artifact_url_policy,
             trusted_keys: TRUSTED_UPDATE_KEYS,
         },
@@ -269,3 +282,15 @@ fn select_artifact<'a>(
 #[cfg(test)]
 #[path = "update_metadata_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod rwts_tests {
+    #[test]
+    fn each_build_has_its_own_update_package() {
+        assert_eq!(super::package_id_for(false), "au.com.rwts.quicksupport");
+        assert_eq!(
+            super::package_id_for(true),
+            "au.com.rwts.quicksupport.technician"
+        );
+    }
+}

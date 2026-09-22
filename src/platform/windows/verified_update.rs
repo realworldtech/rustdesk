@@ -36,6 +36,17 @@ pub fn update_to_verified(file: &str, expected_sha256: &str, expected_size: u64)
             return Err(err);
         }
     };
+    if extension == "exe" && !super::is_installed() {
+        // RWTS QuickSupport portable: run the verified copy and exit. It must
+        // not run as an installer ("--update") in a quick-support session.
+        // The copy stays in the temp directory because it is in use.
+        std::process::Command::new(&update_path).spawn()?;
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            std::process::exit(0);
+        });
+        return Ok(());
+    }
     let custom_client_staging_dir = get_custom_client_staging_dir();
     if crate::is_custom_client() {
         if let Err(err) = handle_custom_client_staging_dir_before_update(&custom_client_staging_dir)

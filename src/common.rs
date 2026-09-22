@@ -1066,10 +1066,15 @@ pub fn is_modifier(evt: &KeyEvent) -> bool {
     }
 }
 
+/// RWTS release version this binary was built as (see build.rs).
+pub const RWTS_VERSION: &str = env!("RWTS_VERSION");
+
+/// Host that serves the version document, the signed update metadata and the
+/// release files.
+pub(crate) const RWTS_SITE_HOST: &str = "quicksupport.rwts.com.au";
+
 pub fn check_software_update() {
-    if is_custom_client() {
-        return;
-    }
+    // RWTS builds check their own site; upstream skips custom clients here.
     let opt = LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE);
     if config::option2bool(keys::OPTION_ENABLE_CHECK_UPDATE, &opt) {
         std::thread::spawn(move || allow_err!(do_check_software_update()));
@@ -1078,9 +1083,9 @@ pub fn check_software_update() {
 
 pub(crate) fn release_id_from_update_url(update_url: &str) -> ResultType<String> {
     let url = url::Url::parse(update_url)?;
-    if url.scheme() != "https" || url.host_str() != Some("github.com") {
+    if url.scheme() != "https" || url.host_str() != Some(RWTS_SITE_HOST) {
         bail!(
-            "Update URL is not a GitHub HTTPS release URL: {}",
+            "Update URL is not an RWTS HTTPS release URL: {}",
             update_url
         );
     }
@@ -1106,12 +1111,9 @@ pub(crate) fn release_id_from_update_url(update_url: &str) -> ResultType<String>
     };
     let segments = segments.collect::<Vec<_>>();
     let release_id = match segments.as_slice() {
-        ["rustdesk", "rustdesk", "releases", "tag", release_id] => *release_id,
-        ["rustdesk", "rustdesk", "releases", "tag", release_id, ""] => *release_id,
-        _ => bail!(
-            "Update URL is not a RustDesk release tag URL: {}",
-            update_url
-        ),
+        ["releases", release_id] => *release_id,
+        ["releases", release_id, ""] => *release_id,
+        _ => bail!("Update URL is not an RWTS release URL: {}", update_url),
     };
     if release_id.is_empty()
         || release_id == "."
@@ -1137,9 +1139,11 @@ pub(crate) fn url_has_explicit_port(raw_url: &str) -> bool {
 }
 
 pub(crate) fn display_version_from_release_id(release_id: &str) -> ResultType<String> {
-    let display_version = release_id.strip_prefix('v').unwrap_or(release_id);
-    let segments = display_version.split('.').collect::<Vec<_>>();
-    if segments.len() != 3
+    // An RWTS release id is the upstream version and a build number: 1.5.5-1.
+    let display_version = release_id;
+    let (upstream, build) = display_version.split_once('-').unwrap_or_default();
+    let segments = upstream.split('.').chain([build]).collect::<Vec<_>>();
+    if segments.len() != 4
         || segments.iter().any(|segment| {
             segment.is_empty()
                 || !segment.chars().all(|c| c.is_ascii_digit())
@@ -1165,7 +1169,7 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
     let release_id = release_id_from_update_url(&response_url)?;
     let latest_release_version = display_version_from_release_id(&release_id)?;
 
-    if get_version_number(&latest_release_version) > get_version_number(crate::VERSION) {
+    if get_version_number(&latest_release_version) > get_version_number(RWTS_VERSION) {
         #[cfg(feature = "flutter")]
         {
             let mut m = HashMap::new();
@@ -3128,38 +3132,48 @@ mod tests {
     }
 
     #[test]
-    fn parses_stable_rustdesk_release_url() {
-        let update_url = "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6";
+    fn parses_rwts_release_url() {
+        let update_url = "https://quicksupport.rwts.com.au/releases/1.5.5-1";
 
-        assert_eq!(release_id_from_update_url(update_url).unwrap(), "v1.4.6");
-        assert_eq!(display_version_from_release_id("v1.4.6").unwrap(), "1.4.6");
+        assert_eq!(release_id_from_update_url(update_url).unwrap(), "1.5.5-1");
+        assert_eq!(display_version_from_release_id("1.5.5-1").unwrap(), "1.5.5-1");
         assert_eq!(
             release_id_from_update_url(&format!("{update_url}/")).unwrap(),
-            "v1.4.6"
+            "1.5.5-1"
         );
     }
 
     #[test]
     fn rejects_untrusted_release_urls_and_unstable_versions() {
         for update_url in [
-            "http://github.com/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://github.com:8443/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://github.com:443/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://user@github.com/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://example.com/rustdesk/rustdesk/releases/tag/v1.4.6",
-            "https://github.com/other/rustdesk/releases/tag/v1.4.6",
-            "https://github.com/rustdesk/other/releases/tag/v1.4.6",
-            "https://github.com/rustdesk/rustdesk/releases/download/v1.4.6/rustdesk.exe",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6?x=1",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6#asset",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1.4.6/extra",
-            "https://github.com/rustdesk/rustdesk/releases/tag/v1%2F4%2F6",
-            "https://github.com/rustdesk/rustdesk/releases/tag/%2e%2e",
+            "http://quicksupport.rwts.com.au/releases/1.5.5-1",
+            "https://quicksupport.rwts.com.au:8443/releases/1.5.5-1",
+            "https://quicksupport.rwts.com.au:443/releases/1.5.5-1",
+            "https://user@quicksupport.rwts.com.au/releases/1.5.5-1",
+            "https://example.com/releases/1.5.5-1",
+            "https://github.com/rustdesk/rustdesk/releases/tag/v1.5.5",
+            "https://quicksupport.rwts.com.au/downloads/1.5.5-1",
+            "https://quicksupport.rwts.com.au/releases/1.5.5-1/RWTS-QuickSupport.exe",
+            "https://quicksupport.rwts.com.au/releases/1.5.5-1?x=1",
+            "https://quicksupport.rwts.com.au/releases/1.5.5-1#asset",
+            "https://quicksupport.rwts.com.au/releases/1%2F5%2F5",
+            "https://quicksupport.rwts.com.au/releases/%2e%2e",
         ] {
             assert!(release_id_from_update_url(update_url).is_err());
         }
-        for release_id in ["v1.4.6-rc1", "nightly", "v9223372036854775807.1.1"] {
-            assert!(display_version_from_release_id(release_id).is_err());
+        for release_id in [
+            "1.5.5",
+            "v1.5.5-1",
+            "1.5.5-rc1",
+            "1.5.5-1-2",
+            "1.5-5.1",
+            "nightly",
+            "9223372036854775807.1.1-1",
+        ] {
+            assert!(
+                display_version_from_release_id(release_id).is_err(),
+                "{release_id}"
+            );
         }
     }
 
@@ -3665,5 +3679,13 @@ mod rwts_custom_client {
         super::read_custom_client(blob);
         assert_eq!(super::get_app_name(), "RWTS QuickSupport");
         assert!(hbb_common::config::is_incoming_only());
+    }
+}
+
+#[cfg(test)]
+mod rwts_update {
+    #[test]
+    fn release_version_defaults_to_the_package_version() {
+        assert!(super::RWTS_VERSION.starts_with(env!("CARGO_PKG_VERSION")));
     }
 }

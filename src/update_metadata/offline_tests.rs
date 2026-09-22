@@ -3,6 +3,14 @@ use crate::update_metadata::offline::{
     verify_offline_update_metadata_with_options, OfflineVerificationOptions,
 };
 
+// The offline check reads the version from the release id, which has the RWTS form.
+fn rwts_metadata() -> Value {
+    let mut metadata = metadata();
+    metadata["version"] = json!("1.4.6-1");
+    metadata["release_id"] = json!("1.4.6-1");
+    metadata
+}
+
 fn verify_offline(fixture: &Fixture, local_file_name: &str) -> ResultType<VerifiedUpdateArtifact> {
     verify_offline_for_package(fixture, local_file_name, PUBLIC_UPDATE_PACKAGE_ID)
 }
@@ -30,7 +38,7 @@ fn verify_offline_for_package(
 #[test]
 fn offline_metadata_requires_the_expected_package_identity() {
     const CUSTOM_PACKAGE_ID: &str = "com.example.rustdesk-custom";
-    let mut custom_metadata = metadata();
+    let mut custom_metadata = rwts_metadata();
     custom_metadata["package_id"] = json!(CUSTOM_PACKAGE_ID);
     let fixture = sign_fixture(custom_metadata, KEY_ID);
 
@@ -43,7 +51,7 @@ fn offline_metadata_requires_the_expected_package_identity() {
 
 #[test]
 fn accepts_signed_offline_artifact_from_custom_https_release() {
-    let mut custom_metadata = metadata();
+    let mut custom_metadata = rwts_metadata();
     custom_metadata["artifacts"][0]["url"] =
         json!("https://updates.example.com/releases/v1.4.6/rustdesk-1.4.6-x86_64.exe");
     let fixture = sign_fixture(custom_metadata, KEY_ID);
@@ -60,7 +68,7 @@ fn rejects_signed_offline_artifact_from_unsafe_url() {
         "http://updates.example.com/rustdesk-1.4.6-x86_64.exe",
         "https://user@updates.example.com/rustdesk-1.4.6-x86_64.exe",
     ] {
-        let mut invalid_metadata = metadata();
+        let mut invalid_metadata = rwts_metadata();
         invalid_metadata["artifacts"][0]["url"] = json!(url);
         let fixture = sign_fixture(invalid_metadata, KEY_ID);
 
@@ -73,10 +81,10 @@ fn rejects_signed_offline_artifact_from_unsafe_url() {
 
 #[test]
 fn rejects_offline_artifact_name_or_release_mismatch() {
-    assert!(verify_offline(&valid_fixture(), "renamed-update.exe").is_err());
+    assert!(verify_offline(&sign_fixture(rwts_metadata(), KEY_ID), "renamed-update.exe").is_err());
 
-    let mut invalid_metadata = metadata();
-    invalid_metadata["version"] = json!("1.4.7");
+    let mut invalid_metadata = rwts_metadata();
+    invalid_metadata["version"] = json!("1.4.7-1");
     assert!(verify_offline(
         &sign_fixture(invalid_metadata, KEY_ID),
         "rustdesk-1.4.6-x86_64.exe"
