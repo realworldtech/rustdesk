@@ -9,7 +9,10 @@
 # Usage:  rwts/build-macos.sh <version> [arch]     # e.g. 1.4.9-1 x86_64
 #         arch is x86_64 or arm64; the default is the host. An arm64 Mac can
 #         cross-build x86_64 (cargo --target plus the vcpkg x64-osx triplet).
-# Needs:  Xcode, Homebrew, rustup, flutter 3.24.5 on PATH, rwts-sign.
+# Needs:  Xcode, Homebrew, rustup, rwts-sign, and flutter on PATH: 3.24.5 for
+#         x86_64, 3.44.9 for arm64 (as upstream).
+#         For arm64 outside Actions, first run
+#         .github/patches/apply_flutter_3.44_source_patches.sh with GNU sed.
 #         In Actions rwts-sign uses the job's OIDC token; on a Mac set
 #         RWTS_SIGN_TOKEN or keep a chmod 600 .rwts-sign.credentials.
 set -euo pipefail
@@ -43,7 +46,8 @@ export RUSTUP_TOOLCHAIN=1.81
 # Read the whole output first: Flutter may print an update notice before the version line,
 # and a pipe that closes early makes it crash with a broken pipe.
 FLUTTER_VERSION_OUTPUT="$(flutter --version 2>&1)"
-grep -q "^Flutter 3.24.5" <<<"$FLUTTER_VERSION_OUTPUT" || { echo "flutter 3.24.5 required, got:" >&2; echo "$FLUTTER_VERSION_OUTPUT" >&2; exit 1; }
+FLUTTER_WANTED=$([ "$ARCH" = arm64 ] && echo 3.44.9 || echo 3.24.5)
+grep -q "^Flutter $FLUTTER_WANTED" <<<"$FLUTTER_VERSION_OUTPUT" || { echo "flutter $FLUTTER_WANTED required, got:" >&2; echo "$FLUTTER_VERSION_OUTPUT" >&2; exit 1; }
 
 # bindgen 0.59 in libs/scrap cannot parse headers through a very new Homebrew
 # libclang (silently emits empty structs). Use Xcode's libclang instead.
@@ -62,7 +66,7 @@ fi
 export VCPKG_ROOT="${VCPKG_ROOT:-$HOME/vcpkg}"
 if [ ! -x "$VCPKG_ROOT/vcpkg" ]; then
   git clone -q https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
-  (cd "$VCPKG_ROOT" && git checkout -q 120deac3062162151622ca4860575a33844ba10b && ./bootstrap-vcpkg.sh -disableMetrics)
+  (cd "$VCPKG_ROOT" && git checkout -q 9e593bb18ea69cc5095e012465dcd675a822ed0d && ./bootstrap-vcpkg.sh -disableMetrics)
 fi
 # ffmpeg is a "host" dependency in vcpkg.json; pin the host triplet too or a cross build gets the wrong one.
 "$VCPKG_ROOT/vcpkg" install --triplet "$TRIPLET" --host-triplet "$TRIPLET" --x-install-root="$VCPKG_ROOT/installed"
