@@ -9,6 +9,10 @@ name: RWTS QuickSupport release
 # token; the signing service maps this repository and ref to the quicksupport
 # project, so no signing secret is stored here. The runners are ephemeral;
 # only the GHES actions cache (vcpkg binaries, Rust) survives between runs.
+# The release job signs the update metadata with the Ed25519 seed in the
+# secret RWTS_UPDATE_ED25519_SEED of the environment update-signing; the
+# variable RWTS_UPDATE_ED25519_PUBLIC_KEY and src/update_metadata.rs hold the
+# public key.
 
 on:
   push:
@@ -113,6 +117,21 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       # The ubuntu-latest image has no venv module and its Python is externally managed.
       - run: pip3 install --quiet --user --break-system-packages pynacl && rwts/check-blobs.sh
+      - name: Check the update public key
+        # Before the long builds, and without the seed: the public key variable
+        # and the key in src/update_metadata.rs must be the same.
+        if: github.ref_type == 'tag'
+        env:
+          PUBLIC_KEY: ${{ vars.RWTS_UPDATE_ED25519_PUBLIC_KEY }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, re
+          source = open("src/update_metadata.rs", encoding="utf-8").read()
+          found = re.search(r"TrustedUpdateKey\s*\{\s*key_id:\s*\"[^\"]+\"[^{}]*public_key:\s*\[([^\]]+)\]", source, re.S)
+          assert found, "no update public key in src/update_metadata.rs"
+          embedded = bytes(int(part) for part in found.group(1).split(",") if part.strip())
+          assert embedded == base64.b64decode(os.environ["PUBLIC_KEY"]), "public key mismatch"
+          PY
 
   version:
     runs-on: ubuntu-latest
@@ -473,9 +492,15 @@ jobs:
   release:
     name: publish GitHub release
     if: github.ref_type == 'tag'
-    needs: [build-windows, build-macos]
+    needs: [version, build-windows, build-macos]
     runs-on: ubuntu-latest
+    # The seed is a secret of this environment only. Its protection rules
+    # (rwts/* tags, required reviewers) decide which runs can sign.
+    environment: update-signing
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       - uses: actions/download-artifact@246d7188e736d3686f6d19628d253ede9697bd55 # v3-node20 (GHES rejects v4+)
         with:
           name: windows-x86_64
@@ -489,9 +514,50 @@ jobs:
           name: macos-x86_64
           path: SignOutput
       - run: ls -la SignOutput
+      - name: Install Python
+        # 3.12 is the version that the hash-locked requirements are for.
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - name: Install the metadata generator dependencies
+        # A separate step, so that no package install runs with the seed in its environment.
+        run: 'python -m pip install --only-binary=:all: --require-hashes -r res/update/update_metadata_requirements.txt'
+      - name: Sign update metadata
+        # One signed metadata file for each package. The clients fetch it from
+        # /releases/<version>/ on the site, where the files have fixed names.
+        env:
+          RUSTDESK_UPDATE_ED25519_SEED: ${{ secrets.RWTS_UPDATE_ED25519_SEED }}
+          RUSTDESK_UPDATE_ED25519_PUBLIC_KEY: ${{ vars.RWTS_UPDATE_ED25519_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          python res/update/generate_update_metadata.py check-key
+          mkdir site
+          for f in SignOutput/*; do
+            name="$(basename "$f")"
+            cp "$f" "site/${name/-${VERSION}/}"
+          done
+          ls -la site
+          metadata() { # <package id> <file prefix> <windows format>
+            local common=(--version "$VERSION" --release-id "$VERSION" --package-id "$1"
+              --release-base-url https://quicksupport.rwts.com.au/releases)
+            python res/update/generate_update_metadata.py sign "${common[@]}" \
+              --artifact windows x86_64 "$3" "site/$2.$3" \
+              --artifact macos aarch64 dmg "site/$2-arm64.dmg" \
+              --artifact macos x86_64 dmg "site/$2-x86_64.dmg" \
+              --published-at "$(git log -1 --format=%cI)" \
+              --metadata-out "SignOutput/$1-update.json" \
+              --signature-out "SignOutput/$1-update.json.sig"
+            python res/update/generate_update_metadata.py verify "${common[@]}" \
+              --metadata "SignOutput/$1-update.json" \
+              --signature "SignOutput/$1-update.json.sig" \
+              --artifact "site/$2.$3" --artifact "site/$2-arm64.dmg" --artifact "site/$2-x86_64.dmg"
+          }
+          metadata au.com.rwts.quicksupport RWTS-QuickSupport exe
+          metadata au.com.rwts.quicksupport.technician RWTS-QuickSupport-Tech msi
       - name: Publish release
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
           prerelease: true
+          fail_on_unmatched_files: true
           tag_name: ${{ github.ref_name }}
           files: SignOutput/*
