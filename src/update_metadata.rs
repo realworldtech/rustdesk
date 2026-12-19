@@ -28,9 +28,15 @@ const SIGNATURE_SCHEMA_VERSION: u32 = 1;
 const SIGNATURE_ALGORITHM: &str = "ed25519";
 
 // RWTS update signing key. The release workflow holds the seed and signs one
-// metadata file for each package. Until the public key is set here, no update
-// is accepted and the `check-key` step of the release workflow fails.
-const TRUSTED_UPDATE_KEYS: &[TrustedUpdateKey] = &[];
+// metadata file for each package.
+const TRUSTED_UPDATE_KEYS: &[TrustedUpdateKey] = &[TrustedUpdateKey {
+    key_id: "2026-ed25519-main",
+    algorithm: SIGNATURE_ALGORITHM,
+    public_key: [
+        72, 255, 183, 215, 177, 70, 93, 45, 21, 59, 181, 8, 71, 212, 146, 111,
+        46, 207, 49, 163, 111, 67, 214, 17, 105, 129, 158, 178, 83, 228, 77, 215,
+    ],
+}];
 
 const CUSTOMER_UPDATE_PACKAGE_ID: &str = "au.com.rwts.quicksupport";
 const TECHNICIAN_UPDATE_PACKAGE_ID: &str = "au.com.rwts.quicksupport.technician";
