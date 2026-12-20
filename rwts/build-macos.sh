@@ -69,7 +69,12 @@ if [ ! -x "$VCPKG_ROOT/vcpkg" ]; then
   (cd "$VCPKG_ROOT" && git checkout -q 9e593bb18ea69cc5095e012465dcd675a822ed0d && ./bootstrap-vcpkg.sh -disableMetrics)
 fi
 # ffmpeg is a "host" dependency in vcpkg.json; pin the host triplet too or a cross build gets the wrong one.
-"$VCPKG_ROOT/vcpkg" install --triplet "$TRIPLET" --host-triplet "$TRIPLET" --x-install-root="$VCPKG_ROOT/installed"
+if ! "$VCPKG_ROOT/vcpkg" install --triplet "$TRIPLET" --host-triplet "$TRIPLET" --x-install-root="$VCPKG_ROOT/installed"; then
+  # As the upstream workflow: show the vcpkg logs, or the cause stays on the runner.
+  cmake --version || true
+  find "$VCPKG_ROOT/buildtrees" -name "*.log" | while read -r log; do echo "$log:"; cat "$log"; done
+  exit 1
+fi
 
 # Xcode 27 refuses the upstream 10.14 deployment target, so both architectures build for 12.3.
 if true; then
