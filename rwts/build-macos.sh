@@ -28,7 +28,8 @@ export RWTS_VERSION="$VERSION" # in-app update check compares against this
 EXTRA=$([ "$ARCH" = arm64 ] && echo "--screencapturekit" || echo "")
 
 command -v rwts-sign >/dev/null || pipx install rwts-sign --pip-args "--index-url https://devpi.realworld.net.au/realworld/dev/+simple/"
-brew list create-dmg pkgconf cocoapods >/dev/null 2>&1 || brew install create-dmg pkgconf cocoapods
+# vcpkg uses the system Ninja when VCPKG_FORCE_SYSTEM_BINARIES is set, as run-vcpkg does on the runner.
+brew list create-dmg pkgconf cocoapods ninja >/dev/null 2>&1 || brew install create-dmg pkgconf cocoapods ninja
 # Homebrew ships NASM 3.x, which breaks the aom build. Put 2.16.03 first on PATH.
 if ! nasm --version 2>/dev/null | grep -q 'version 2\.'; then
   NASM_ZIP="$(mktemp -d)/nasm-2.16.03-macosx.zip"
