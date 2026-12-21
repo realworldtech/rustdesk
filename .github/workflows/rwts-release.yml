@@ -220,9 +220,8 @@ jobs:
           targets: x86_64-pc-windows-msvc
           components: "rustfmt"
 
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
-        with:
-          prefix-key: windows-2022
+      # No rust-cache here, as upstream: the save of its entry took more than
+      # 17 minutes and ran the job into the time limit after the build was done.
 
       - name: Restore vcpkg binary cache
         id: vcpkg-bincache
